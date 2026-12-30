@@ -1,0 +1,33 @@
+name: Signal
+on:
+  workflow_dispatch:
+    inputs:
+      send:
+        description: Send a test email
+        type: boolean
+        default: false
+  schedule:
+    - cron: '0 8 * * *'
+      timezone: America/Chicago
+permissions:
+  contents: read
+concurrency: daily-signal
+jobs:
+  briefing:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      TZ: America/Chicago
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 digest.py
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      - run: python3 deliver.py
+        if: inputs.send || (github.event_name == 'schedule' && vars.DELIVERY_ENABLED == 'true')
+        env:
+          RECIPIENT: ${{ secrets.RECIPIENT }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
