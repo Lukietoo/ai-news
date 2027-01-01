@@ -2,3 +2,4 @@ Signal.eml
 Signal.tmp
 __pycache__/
 .env*
+.pytest_cache/
