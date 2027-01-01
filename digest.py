@@ -63,16 +63,24 @@ if key and stories:
     }
     req = urllib.request.Request("https://api.openai.com/v1/chat/completions",json.dumps(payload).encode(),
                                  {"Authorization":"Bearer "+key,"Content-Type":"application/json"})
-    with urllib.request.urlopen(req,timeout=60) as response:
-        items = json.loads(json.load(response)["choices"][0]["message"]["content"])["items"]
+    # The editor is optional: an outage, rate limit or malformed reply must
+    # fall back to headlines rather than cost the day's edition.
+    try:
+        with urllib.request.urlopen(req,timeout=60) as response:
+            items = json.loads(json.load(response)["choices"][0]["message"]["content"])["items"]
+        if not isinstance(items, list):
+            raise TypeError('items is not a list')
+    except (OSError, ValueError, KeyError, IndexError, TypeError) as error:
+        print('Editor unavailable, using headlines only:', type(error).__name__, error)
+        items = []
     selected = []
     for item in items[:6]:
-        i = item["id"]
+        i = item.get("id") if isinstance(item, dict) else None
         if type(i) is int and 0 <= i < len(stories) and stories[i] not in selected:
             selected.append(stories[i])
-            notes[stories[i][3]] = item["note"]
-    if selected:
-        stories = selected
+            note = item.get("note")
+            notes[stories[i][3]] = note if isinstance(note, str) else ""
+    stories = selected or stories[:6]
 else:
     stories = stories[:6]
 intro = f'{len(stories)} stories from the past 24 hours.' if stories else 'No new items in the available feeds over the past 24 hours.'
