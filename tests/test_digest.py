@@ -3,7 +3,10 @@ import os
 import stat
 import subprocess
 import sys
+import urllib.error
 from pathlib import Path
+
+import pytest
 
 from conftest import REPO, atom, chat_reply, gz, rss
 
@@ -131,3 +134,39 @@ def test_script_runs_end_to_end_with_curl_on_path(tmp_path):
     eml = Path(tmp_path / "Signal.eml").read_text()
     assert "https://techcrunch.com/a" in eml and "https://deepmind.google/d" in eml
     assert not (tmp_path / "Signal.tmp").exists()
+
+
+
+@pytest.mark.parametrize("failure", [
+    urllib.error.URLError("connection refused"),
+    urllib.error.HTTPError("https://api.openai.com/v1/chat/completions", 429, "Too Many Requests", {}, None),
+    TimeoutError("timed out"),
+])
+def test_editor_outage_falls_back_to_headlines(run_digest, failure):
+    """The editor is optional; its outage must not cost the day's edition."""
+    code, msg, calls = run_digest(ALL, openai=failure, key="test-key-not-real")
+    assert code == 0
+    assert len(calls["openai"]) == 1
+    assert len(links(msg)) == 4
+
+
+@pytest.mark.parametrize("reply", [
+    {"choices": [{"message": {"content": "not json"}}]},
+    {"choices": [{"message": {"content": "{\"stories\": []}"}}]},
+    {"error": {"message": "bad request"}},
+    chat_reply([{"id": 0}]),
+    chat_reply([{"id": 0, "note": None}]),
+    chat_reply("not a list"),
+])
+def test_malformed_editor_reply_falls_back_or_degrades(run_digest, reply):
+    code, msg, _ = run_digest(ALL, openai=reply, key="test-key-not-real")
+    assert code == 0
+    assert msg is not None and len(links(msg)) >= 1
+
+
+def test_editor_with_no_usable_picks_still_caps_at_six(run_digest):
+    many = rss([(f"Story {i}", f"https://techcrunch.com/{i}", i * 0.1, "") for i in range(12)])
+    reply = chat_reply([{"id": 99, "note": "out of range"}])
+    code, msg, _ = run_digest({"TechCrunch": many}, openai=reply, key="test-key-not-real")
+    assert code == 0
+    assert len(links(msg)) == 6
