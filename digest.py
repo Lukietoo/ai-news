@@ -51,7 +51,13 @@ message['Subject'] = f'Signal | Your AI briefing for {now:%B %d, %Y}'
 message['Date'] = format_datetime(now)
 message['X-Unsent'] = '1'
 recent = [row for row in stories if (now-row[0]).total_seconds() < 86400]
-stories = list({row[3]:row for row in recent}.values())[:24]
+# recent is newest first; keep the first (newest) copy of each URL. A dict
+# comprehension would keep the key's position but overwrite it with the
+# oldest copy's title, source and date.
+unique = {}
+for row in recent:
+    unique.setdefault(row[3], row)
+stories = list(unique.values())[:24]
 notes = {}
 key = os.getenv('OPENAI_API_KEY')
 if key and stories:
